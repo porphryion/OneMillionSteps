@@ -209,6 +209,9 @@ class GameController extends ChangeNotifier {
     return out;
   }
 
+  /// Fires when the step source has new steps; call [syncSteps] then.
+  Stream<void> get stepChanges => _steps.changes;
+
   /// Pulls new steps from the step source into the active race or walk, then
   /// closes a weekly race whose week is over. Safe to call any time.
   Future<SyncResult> syncSteps() async {

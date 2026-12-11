@@ -32,6 +32,8 @@
 	<false/>
 	<key>NSHealthShareUsageDescription</key>
 	<string>Yarışlarda ilerlemen için adım sayın Sağlık uygulamasından okunur. Elle girilen adımlar sayılmaz.</string>
+	<key>NSMotionUsageDescription</key>
+	<string>Oyun açıkken attığın her adım anında sayılsın diye iPhone'un adım sayarı okunur.</string>
 	<key>NSHealthUpdateUsageDescription</key>
 	<string>1 Million Steps Sağlık uygulamasına veri yazmaz, yalnızca adım sayını okur.</string>
 	<key>LSRequiresIPhoneOS</key>

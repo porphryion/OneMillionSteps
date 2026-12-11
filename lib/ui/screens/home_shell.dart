@@ -43,16 +43,22 @@ class _HomeShellState extends State<HomeShell> {
   int _tab = 0;
   late final Timer _clock;
   late final AppLifecycleListener _lifecycle;
+  late final StreamSubscription<void> _live;
   bool _showingResults = false;
+  bool _liveSyncing = false;
+  bool _liveAgain = false;
 
   GameController get game => widget.game;
 
   @override
   void initState() {
     super.initState();
-    // Catches races that close while the app stays open.
+    // Catches races that close while the app stays open, and steps the
+    // source does not report live (an Apple Watch, for example).
     _clock = Timer.periodic(const Duration(minutes: 1), (_) => _sync());
     _lifecycle = AppLifecycleListener(onResume: _sync, onPause: game.save);
+    // Counts steps as they are taken while the app is open.
+    _live = game.stepChanges.listen((_) => _liveSync());
     WidgetsBinding.instance.addPostFrameCallback((_) => _showResults());
   }
 
@@ -60,12 +66,32 @@ class _HomeShellState extends State<HomeShell> {
   void dispose() {
     _clock.cancel();
     _lifecycle.dispose();
+    _live.cancel();
     super.dispose();
   }
 
   /// Pulls steps, then shows any race that just finished or ran out of time.
   Future<void> _sync() async {
     await game.syncSteps();
+    await _showResults();
+  }
+
+  /// Like [_sync], for live step updates: they can come faster than a sync
+  /// takes, so updates during a sync fold into one more sync after it.
+  Future<void> _liveSync() async {
+    if (_liveSyncing) {
+      _liveAgain = true;
+      return;
+    }
+    _liveSyncing = true;
+    try {
+      do {
+        _liveAgain = false;
+        await game.syncSteps();
+      } while (_liveAgain);
+    } finally {
+      _liveSyncing = false;
+    }
     await _showResults();
   }
 

@@ -16,7 +16,7 @@ Built with Flutter. Targets Android and iOS, with Turkish UI. Windows desktop is
 
 ## Status
 
-Early development. Single player. On iOS, steps come from Apple Health. Android and Windows still use the debug buttons until Health Connect is wired up.
+Early development. Single player. On iOS, steps come from Apple Health. Health gets the iPhone's steps minutes late, so while the app is open the iPhone's pedometer counts today's steps live (it asks for Motion & Fitness access). Android and Windows still use the debug buttons until Health Connect is wired up.
 
 **Next**
 - Real steps from Health Connect (Android)

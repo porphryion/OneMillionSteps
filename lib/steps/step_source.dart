@@ -5,6 +5,11 @@ abstract class StepSource {
   /// Recorded step totals per local day ("yyyy-mm-dd"), counting only steps
   /// taken at or after [since]. Implementations must exclude hand-typed steps.
   Future<Map<String, int>> dailyTotalsSince(DateTime since);
+
+  /// Fires when new steps are ready to read, so the game can count them while
+  /// the player watches. Listening starts the updates, cancelling stops them.
+  /// A source that cannot tell never fires; the game also syncs on a timer.
+  Stream<void> get changes;
 }
 
 /// Development stand-in until Health Connect / Apple Health are wired up.
@@ -32,4 +37,8 @@ class FakeStepSource implements StepSource {
   @override
   Future<Map<String, int>> dailyTotalsSince(DateTime since) async =>
       Map.of(_totals);
+
+  /// The debug buttons sync right after adding steps.
+  @override
+  Stream<void> get changes => const Stream.empty();
 }

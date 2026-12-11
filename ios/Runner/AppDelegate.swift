@@ -1,3 +1,4 @@
+import CoreMotion
 import Flutter
 import HealthKit
 import UIKit
@@ -21,15 +22,24 @@ import UIKit
   }
 }
 
-/// Reads the step count from Apple Health for lib/steps/health_step_source.dart.
+/// Reads the step count for lib/steps/health_step_source.dart.
 ///
-/// Steps are summed per local day with a statistics query, so an iPhone and
-/// an Apple Watch are not counted twice. Steps typed in by hand in the Health
-/// app are left out.
+/// Apple Health is the record: steps are summed per local day with a
+/// statistics query, so an iPhone and an Apple Watch are not counted twice,
+/// and steps typed in by hand in the Health app are left out. The iPhone
+/// writes its steps to Health minutes late, so the pedometer (Core Motion)
+/// also gives today's iPhone steps and tells Dart about every new step while
+/// the app is open.
 final class HealthSteps {
   private let store = HKHealthStore()
   private let stepCount = HKObjectType.quantityType(forIdentifier: .stepCount)!
+  private let pedometer = CMPedometer()
   private var channel: FlutterMethodChannel?
+
+  /// Dart listens for new steps. Updates run only once Motion & Fitness
+  /// access is granted, so they never ask for it before `authorize`.
+  private var liveWanted = false
+  private var liveRunning = false
 
   func register(with messenger: FlutterBinaryMessenger) {
     let channel = FlutterMethodChannel(
@@ -49,6 +59,21 @@ final class HealthSteps {
           return
         }
         self.dailySteps(since: Date(timeIntervalSince1970: since / 1000), result)
+      case "pedometerToday":
+        let args = call.arguments as? [String: Any]
+        guard let since = (args?["since"] as? NSNumber)?.doubleValue else {
+          result(FlutterError(code: "bad_arguments", message: "since is missing", details: nil))
+          return
+        }
+        self.pedometerToday(since: Date(timeIntervalSince1970: since / 1000), result)
+      case "startLiveSteps":
+        self.liveWanted = true
+        self.startLiveIfAllowed()
+        result(nil)
+      case "stopLiveSteps":
+        self.liveWanted = false
+        self.stopLive()
+        result(nil)
       default:
         result(FlutterMethodNotImplemented)
       }
@@ -56,15 +81,87 @@ final class HealthSteps {
     self.channel = channel
   }
 
-  /// Asks for read access once. iOS never says whether it was granted.
+  /// Asks for Health read access, then for Motion & Fitness access, once
+  /// each. iOS never says whether Health access was granted.
   private func authorize(_ result: @escaping FlutterResult) {
     guard HKHealthStore.isHealthDataAvailable() else {
       result(false)
       return
     }
     store.requestAuthorization(toShare: [], read: [stepCount]) { success, _ in
-      DispatchQueue.main.async { result(success) }
+      self.authorizeMotion {
+        self.startLiveIfAllowed()
+        result(success)
+      }
     }
+  }
+
+  /// iOS has no request call for pedometer access: the first query asks.
+  /// A tiny query does that here, so the sheet comes right after Health's.
+  /// Calls [done] on the main thread.
+  private func authorizeMotion(_ done: @escaping () -> Void) {
+    guard CMPedometer.isStepCountingAvailable(),
+      CMPedometer.authorizationStatus() == .notDetermined
+    else {
+      DispatchQueue.main.async(execute: done)
+      return
+    }
+    let now = Date()
+    pedometer.queryPedometerData(from: now.addingTimeInterval(-60), to: now) { _, _ in
+      DispatchQueue.main.async(execute: done)
+    }
+  }
+
+  private var pedometerAllowed: Bool {
+    CMPedometer.isStepCountingAvailable() && CMPedometer.authorizationStatus() == .authorized
+  }
+
+  /// The iPhone's own steps today from [since] on, as {"start": ms, "steps": n}
+  /// where "start" is today's midnight, or nil without pedometer access.
+  private func pedometerToday(since: Date, _ result: @escaping FlutterResult) {
+    guard pedometerAllowed else {
+      result(nil)
+      return
+    }
+    let now = Date()
+    let today = Calendar.current.startOfDay(for: now)
+    let from = max(today, since)
+    guard from < now else {
+      result(nil)
+      return
+    }
+    pedometer.queryPedometerData(from: from, to: now) { data, _ in
+      DispatchQueue.main.async {
+        guard let data else {
+          result(nil)
+          return
+        }
+        let day: [String: Any] = [
+          "start": Int64(today.timeIntervalSince1970 * 1000),
+          "steps": data.numberOfSteps.intValue,
+        ]
+        result(day)
+      }
+    }
+  }
+
+  /// Tells Dart about new steps every few seconds while the player walks.
+  /// iOS holds the updates while the app is in the background.
+  private func startLiveIfAllowed() {
+    guard liveWanted, !liveRunning, pedometerAllowed else { return }
+    liveRunning = true
+    pedometer.startUpdates(from: Date()) { [weak self] data, _ in
+      guard data != nil else { return }
+      DispatchQueue.main.async {
+        self?.channel?.invokeMethod("stepsChanged", arguments: nil)
+      }
+    }
+  }
+
+  private func stopLive() {
+    guard liveRunning else { return }
+    pedometer.stopUpdates()
+    liveRunning = false
   }
 
   /// Steps per local day from [since] on, as [{"start": ms, "steps": n}].
